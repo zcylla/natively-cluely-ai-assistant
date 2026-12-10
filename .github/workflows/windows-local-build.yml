@@ -1,0 +1,66 @@
+name: Windows Local Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Natively for Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies and local models
+        run: npm ci
+
+      - name: Build renderer
+        run: npm run build
+
+      - name: Build Electron core
+        run: npm run build:electron:core-smoke
+
+      - name: Typecheck Electron
+        run: npm run typecheck:electron
+
+      - name: Build Windows native audio module
+        run: npm run build:native
+
+      - name: Verify sqlite-vec native extension
+        env:
+          ELECTRON_RUN_AS_NODE: "1"
+        run: npx --no-install electron scripts/verify-sqlite-vec-load.mjs
+
+      - name: Verify source assets
+        run: npm run verify:packaged-local-assets
+
+      - name: Package unpacked Windows x64 app
+        run: node scripts/package-app.js --win dir --x64
+
+      - name: Verify packaged Windows assets
+        run: node scripts/verify-packaged-local-assets.mjs --app release/win-unpacked --platform win32
+
+      - name: Create downloadable Windows package
+        shell: pwsh
+        run: Compress-Archive -Path release/win-unpacked/* -DestinationPath release/Natively-Windows-x64.zip -CompressionLevel Fastest
+
+      - name: Upload Windows application
+        uses: actions/upload-artifact@v4
+        with:
+          name: Natively-Windows-x64
+          path: release/Natively-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
