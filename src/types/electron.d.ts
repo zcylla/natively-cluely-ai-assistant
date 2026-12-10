@@ -1,4 +1,5 @@
 import type { AssistCatchUp, AssistDailyBrief, AssistEvent, AssistLiveRecap, AssistMeetingBrief, AssistSender, LiveHelperAction } from './assist'
+import type { OverlayDocumentsResult } from './overlayDocuments';
 // Phase 3 — DynamicActionPayload mirrors electron/services/dynamic-actions/DynamicAction.ts.
 // Kept as a structural interface (not a class import) to preserve the strict main↔renderer
 // type boundary — the renderer never imports from electron/* directly.
@@ -538,6 +539,9 @@ export interface ElectronAPI {
     /** #647 Problem A: the screenshot answer was an assessment refusal that was retried with the capture cropped to the browser's page area. */
     refusalRetry?: { cropped: boolean; improved: boolean };
   }>
+  getOverlayDocuments: () => Promise<OverlayDocumentsResult>;
+  attachOverlayDocuments: () => Promise<OverlayDocumentsResult>;
+  removeOverlayDocument: (id: string) => Promise<OverlayDocumentsResult>;
   startDirectAssist: (request: DirectAssistRequest) => Promise<{
     accepted: boolean
     requestId: string

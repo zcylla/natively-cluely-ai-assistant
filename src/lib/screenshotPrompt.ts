@@ -15,7 +15,7 @@ export const DEFAULT_SCREENSHOT_INSTRUCTION =
   'Analyze the attached screenshot and answer the interviewer question provided with it.';
 
 export const SCREENSHOT_PRESET_PROMPT_KEY = 'natively_screenshot_preset_prompt';
-export const SCREENSHOT_PRESET_PROMPT_MAX = 500;
+export const SCREENSHOT_PRESET_PROMPT_MAX = 100_000;
 
 function readStorage(): string {
   try {

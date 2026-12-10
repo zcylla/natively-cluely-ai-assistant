@@ -6,7 +6,7 @@ import { app, desktopCapturer, screen, systemPreferences } from "electron"
 import { v4 as uuidv4 } from "uuid"
 import util from "util"
 import sharp, { type OverlayOptions } from "sharp"
-import { exec as execShell } from "child_process"
+import { exec as execShell, execFile } from "child_process"
 import { FORMULA_IMAGE_PREFIX } from "./services/formulaScreenshotHandoff"
 import { isDeletableScreenshotPath } from "./utils/screenshotPathPolicy"
 
@@ -14,6 +14,25 @@ import { isDeletableScreenshotPath } from "./utils/screenshotPathPolicy"
 // Uses the shell-capable exec variant (not execFile) because Linux screenshot
 // commands use shell operators (||, 2>/dev/null) that require a shell interpreter.
 const shellExecAsync = util.promisify(execShell);
+const execFileAsync = util.promisify(execFile);
+
+export async function captureLinuxScreenshot(outputPath: string, interactive: boolean, bounds?: Electron.Rectangle): Promise<void> {
+  if (!process.env.WAYLAND_DISPLAY) throw new Error('Wayland capture requires WAYLAND_DISPLAY.');
+  const args: string[] = [];
+  if (interactive) {
+    const { stdout } = await execFileAsync('slurp', [], { timeout: 60_000 });
+    const geometry = stdout.trim();
+    if (!geometry) throw new Error('Selection cancelled');
+    args.push('-g', geometry);
+  } else {
+    if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isSafeInteger) || bounds.width <= 0 || bounds.height <= 0) {
+      throw new Error('A valid target display is required for screen capture.');
+    }
+    args.push('-g', `${bounds.x},${bounds.y} ${bounds.width}x${bounds.height}`);
+  }
+  args.push(outputPath);
+  await execFileAsync('grim', args, { timeout: 15_000 });
+}
 
 /**
  * Asserts that macOS screen recording permission is in a usable state.
@@ -734,7 +753,8 @@ export class ScreenshotHelper {
         if (process.platform === 'darwin' || process.platform === 'win32') {
           await this.captureWithDesktopCapturer(screenshotPath, undefined, preferredDisplay);
         } else {
-          await shellExecAsync(this.getScreenshotCommand(screenshotPath, false))
+          if (process.env.WAYLAND_DISPLAY) await captureLinuxScreenshot(screenshotPath, false, (preferredDisplay ?? screen.getPrimaryDisplay()).bounds);
+          else await shellExecAsync(this.getScreenshotCommand(screenshotPath, false));
         }
 
         await this.enqueue(screenshotPath, 'queue')
@@ -752,7 +772,8 @@ export class ScreenshotHelper {
         if (process.platform === 'darwin' || process.platform === 'win32') {
           await this.captureWithDesktopCapturer(screenshotPath, undefined, preferredDisplay);
         } else {
-          await shellExecAsync(this.getScreenshotCommand(screenshotPath, false))
+          if (process.env.WAYLAND_DISPLAY) await captureLinuxScreenshot(screenshotPath, false, (preferredDisplay ?? screen.getPrimaryDisplay()).bounds);
+          else await shellExecAsync(this.getScreenshotCommand(screenshotPath, false));
         }
 
         await this.enqueue(screenshotPath, 'extra')
@@ -788,7 +809,8 @@ export class ScreenshotHelper {
         // Linux: use interactive selection command
         console.log('[ScreenshotHelper] Using interactive selection');
         try {
-          await shellExecAsync(this.getScreenshotCommand(screenshotPath, true))
+          if (process.env.WAYLAND_DISPLAY) await captureLinuxScreenshot(screenshotPath, true);
+          else await shellExecAsync(this.getScreenshotCommand(screenshotPath, true));
         } catch (e: any) {
           console.warn('[ScreenshotHelper] User cancelled selection or error occurred:', e);
           throw new Error("Selection cancelled")

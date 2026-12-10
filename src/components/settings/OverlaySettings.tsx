@@ -42,6 +42,7 @@ import { OverlayChipContent, OverlayMockup, overlayChipClass, useOverlayAppearan
 import { Presence, SETTINGS_CARD, SettingsMenu, SettingsRow, SettingsSectionHeading } from './SettingsRow';
 import { useScreenshotPresetPrompt, DEFAULT_SCREENSHOT_PROMPT, SCREENSHOT_PRESET_PROMPT_MAX } from '../../lib/screenshotPrompt';
 import { failureText } from '../../lib/proRefusal.mjs';
+import { OverlayDocuments } from '../OverlayDocuments';
 
 /** The overlay card's width (OverlayMockup's w-[600px]); the preview scales it down to the page. */
 const MOCKUP_WIDTH = 600;
@@ -521,6 +522,21 @@ const NotepadPreview: React.FC = () => (
 // `.bg-bg-card .bg-bg-component`); the editor's bg-card box would vanish into it.
 const FIELD = 'rounded-xl border border-border-subtle bg-[color:color-mix(in_srgb,var(--text-primary)_5%,var(--bg-card))] transition-[border-color,background-color] duration-200 ease-out';
 
+const ReferencePdfsSection: React.FC = () => {
+    const t = useT();
+    return (
+        <section>
+            <SettingsSectionHeading
+                title={t('PDF context')}
+                subtitle={t('Reference PDFs are included automatically with typed questions and screenshots in Direct Assist.')}
+            />
+            <div className={`${SETTINGS_CARD} p-4`}>
+                <OverlayDocuments />
+            </div>
+        </section>
+    );
+};
+
 const ScreenshotQuestionRow: React.FC = () => {
     const t = useT();
     const [prompt, setPrompt] = useScreenshotPresetPrompt();
@@ -833,6 +849,7 @@ export const OverlaySettings: React.FC<{
                 <AnswerLengthRow />
                 <ScreenshotQuestionRow />
                 <ScreenshotScreenRow />
+                <ReferencePdfsSection />
             </div>
         );
     }
@@ -880,6 +897,7 @@ export const OverlaySettings: React.FC<{
             <ScreenshotQuestionRow />
 
             <ScreenshotScreenRow />
+            <ReferencePdfsSection />
         </div>
     );
 };

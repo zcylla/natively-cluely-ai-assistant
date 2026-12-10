@@ -33,7 +33,7 @@ test('defaults match standard screenshot wording', () => {
     'Analyze the attached screenshot and answer the interviewer question provided with it.'
   );
   assert.equal(SCREENSHOT_PRESET_PROMPT_KEY, 'natively_screenshot_preset_prompt');
-  assert.equal(SCREENSHOT_PRESET_PROMPT_MAX, 500);
+  assert.equal(SCREENSHOT_PRESET_PROMPT_MAX, 100_000);
 });
 
 test('resolveScreenshotPromptText defaults to standard prompt when unset', () => {
@@ -63,11 +63,11 @@ test('empty or whitespace input clears the preset', () => {
   assert.equal(memoryStorage.has(SCREENSHOT_PRESET_PROMPT_KEY), false);
 });
 
-test('preset prompt is capped to 500 characters', () => {
+test('preset prompt is capped to 100,000 characters', () => {
   resetScreenshotPresetPromptForTesting();
-  const oversized = 'A'.repeat(600);
+  const oversized = 'A'.repeat(100_001);
   setScreenshotPresetPrompt(oversized);
-  assert.equal(getScreenshotPresetPrompt().length, 500);
+  assert.equal(getScreenshotPresetPrompt().length, 100_000);
 });
 
 test('resolveScreenshotInstruction resolves default or custom instruction', () => {
@@ -80,6 +80,21 @@ test('resolveScreenshotInstruction resolves default or custom instruction', () =
     resolveScreenshotInstruction('Explicit dynamic action'),
     'Explicit dynamic action'
   );
+});
+
+test('a 100,000-character screenshot prompt survives storage and request construction', () => {
+  resetScreenshotPresetPromptForTesting();
+  const marker = 'SCREENSHOT_PROMPT';
+  const prompt = 'A'.repeat(100_000 - marker.length) + marker;
+  assert.equal(prompt.length, 100_000);
+  setScreenshotPresetPrompt(prompt);
+  assert.equal(getScreenshotPresetPromptDraft(), prompt);
+  assert.equal(memoryStorage.get(SCREENSHOT_PRESET_PROMPT_KEY), prompt);
+  const payload = buildDirectWhatToSayPayload({
+    hasScreenshots: true,
+    customScreenshotPrompt: getScreenshotPresetPrompt(),
+  });
+  assert.equal(payload.currentRequest, prompt);
 });
 
 test('buildDirectWhatToSayPayload incorporates customScreenshotPrompt when screenshots attached', () => {

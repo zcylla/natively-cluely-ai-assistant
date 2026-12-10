@@ -13310,6 +13310,7 @@ Provide only the answer, nothing else.`;
                     ref={textInputRef}
                     data-testid="overlay-chat-input"
                     type="text"
+                    maxLength={100_000}
                     value={inputValue}
                     onChange={(e) => { setInputValue(e.target.value); setSkillPickerIndex(0); }}
                     onPaste={(e) => {

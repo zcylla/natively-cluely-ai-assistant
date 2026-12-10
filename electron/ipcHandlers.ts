@@ -1,6 +1,7 @@
 // ipcHandlers.ts
 
 import * as crypto from 'crypto';
+import { OverlayDocumentContext } from './services/OverlayDocumentContext';
 import { prewarmPreparedJpeg } from './services/screen/preparedJpeg';
 import { repairCapReached, endsInsideFence } from './llm/repairCap';
 import { AntigravityService, initializeAntigravityLifecycle } from './services/AntigravityService';
@@ -8678,6 +8679,39 @@ export function initializeIpcHandlers(appState: AppState): void {
   // skill once, validates attachments, and dispatches exactly one backend
   // stream. `source` is the renderer surface for supersession purposes, so a
   // new typed request never aborts an independent screenshot request.
+  const overlayDocuments = new OverlayDocumentContext(undefined, path.join(app.getPath('userData'), 'reference-pdfs.json'));
+  const documentResult = (success = !overlayDocuments.loadError, error = overlayDocuments.loadError) => ({
+    success, documents: overlayDocuments.list(), ...(error ? { error } : {}),
+  });
+  safeHandle('overlay-documents:list', () => documentResult());
+  safeHandle('overlay-documents:attach', async () => {
+    if (overlayDocuments.loadError) return documentResult(false);
+    if (nativePromptsBlocked(() => appState.getUndetectable())) {
+      return documentResult(false, 'Turn off Undetectable to open the PDF file picker.');
+    }
+    try {
+      const selected = await dialog.showOpenDialog({
+        title: 'Add reference PDFs',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'PDF documents', extensions: ['pdf'] }],
+      });
+      if (selected.canceled || !selected.filePaths.length) return documentResult(true);
+      await overlayDocuments.add(selected.filePaths);
+      return documentResult(true);
+    } catch (error) {
+      return documentResult(false, error instanceof Error ? error.message : 'Could not read the selected PDFs.');
+    }
+  });
+  safeHandle('overlay-documents:remove', (_event, id: unknown) => {
+    try {
+      if (typeof id !== 'string') return documentResult(false, 'Invalid PDF attachment.');
+      overlayDocuments.remove(id);
+      return documentResult(true);
+    } catch (error) {
+      return documentResult(false, error instanceof Error ? error.message : 'Could not remove the PDF.');
+    }
+  });
+
   type ActiveDirectAssistRequest = {
     requestId: string;
     source: DirectAssistSource;
@@ -9333,6 +9367,8 @@ export function initializeIpcHandlers(appState: AppState): void {
     } catch (error) {
       console.warn('[direct-assist] reference files unavailable, proceeding without them:', (error as Error)?.message);
     }
+
+    referenceFiles.push(...overlayDocuments.referenceFiles());
 
     let meetingTranscript = '';
     try {

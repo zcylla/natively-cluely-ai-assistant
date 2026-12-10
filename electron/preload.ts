@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { OverlayDocumentsResult } from '../src/types/overlayDocuments';
 import type { SkillUploadPayload } from './services/skills/SkillValidator';
 import type { NativelyUsageResponse, NativelyPlansResponse, NativelyPackKeyState } from '../src/types/nativelyUsage';
 import type { LastCheckout } from '../src/types/lastCheckout';
@@ -590,6 +591,9 @@ interface ElectronAPI {
     /** #647 Problem A: the screenshot answer was an assessment refusal that was retried with the capture cropped to the browser's page area. */
     refusalRetry?: { cropped: boolean; improved: boolean };
   }>;
+  getOverlayDocuments: () => Promise<OverlayDocumentsResult>;
+  attachOverlayDocuments: () => Promise<OverlayDocumentsResult>;
+  removeOverlayDocument: (id: string) => Promise<OverlayDocumentsResult>;
   startDirectAssist: (
     request: DirectAssistRequest,
   ) => Promise<{ accepted: boolean; requestId: string; error?: DirectAssistError }>;
@@ -1736,6 +1740,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onCaptureAndProcess: (callback: (data: { path: string; preview: string }) => void) => {
     const subscription = (_: any, data: { path: string; preview: string }) => callback(data);
     ipcRenderer.on('capture-and-process', subscription);
+    ipcRenderer.send('capture-and-process-ready');
     return () => {
       ipcRenderer.removeListener('capture-and-process', subscription);
     };
@@ -2416,6 +2421,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     imagePaths?: string[],
     options?: { promptInstruction?: string; domContext?: string; domContextEnvelope?: unknown },
   ) => ipcRenderer.invoke('generate-what-to-say', question, imagePaths, options),
+  getOverlayDocuments: () => ipcRenderer.invoke('overlay-documents:list'),
+  attachOverlayDocuments: () => ipcRenderer.invoke('overlay-documents:attach'),
+  removeOverlayDocument: (id: string) => ipcRenderer.invoke('overlay-documents:remove', id),
   startDirectAssist: (request: DirectAssistRequest) =>
     ipcRenderer.invoke('direct-assist-stream', request),
   cancelDirectAssist: (requestId: string, source?: DirectAssistSource) =>

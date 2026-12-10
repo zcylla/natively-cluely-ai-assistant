@@ -1582,6 +1582,11 @@ interface CaptureChannelStartResult {
   system: boolean;
 }
 
+const captureReceiverReady = new WeakSet<Electron.WebContents>();
+ipcMain.on('capture-and-process-ready', event => {
+  captureReceiverReady.add(event.sender);
+});
+
 export class AppState {
   private static instance: AppState | null = null
 
@@ -9845,19 +9850,35 @@ export class AppState {
    * `general:capture-and-process` hotkey and the `general:capture-dom`
    * screenshot fallback share one path.
    */
-  private async captureScreenAndProcess(): Promise<void> {
+  public async captureScreenAndProcess(): Promise<void> {
+    const overlay = this.windowHelper.getOverlayWindow();
+    if (!overlay || overlay.isDestroyed()) throw new Error('The overlay is not available.');
+    if (!captureReceiverReady.has(overlay.webContents)) {
+      await new Promise<void>((resolve, reject) => {
+        const ready = (event: Electron.IpcMainEvent) => {
+          if (event.sender !== overlay.webContents) return;
+          clearTimeout(timer);
+          ipcMain.removeListener('capture-and-process-ready', ready);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          ipcMain.removeListener('capture-and-process-ready', ready);
+          reject(new Error('The screenshot receiver did not become ready.'));
+        }, 15_000);
+        ipcMain.on('capture-and-process-ready', ready);
+      });
+    }
     const screenshotPath = await this.takeScreenshot(false);
     const preview = await this.getImagePreview(screenshotPath);
     guideScreenshotTaken();
     // Ensure the window is visible so the user can see the response without stealing focus
-    this.showMainWindow(true);
+    this.windowHelper.switchToOverlay(true);
     // win.focus() can cause macOS to re-activate the app. Re-hide the dock
     // if we are in undetectable mode.
     if (process.platform === 'darwin' && this.isUndetectable) {
       if (app.dock) app.dock.hide();  // app.dock is macOS-only (undefined elsewhere); darwin+isUndetectable gated at 6599
     }
-    const mainWindow = this.getMainWindow();
-    this.sendToWindow(mainWindow, 'capture-and-process', {
+    this.sendToWindow(overlay, 'capture-and-process', {
       path: screenshotPath,
       preview,
     });
@@ -11229,6 +11250,7 @@ if (agentUserData) {
 }
 
 // Skipping the lock is what lets an agent instance run beside the developer's.
+const initialDesktopAction = process.argv.includes('--natively-action=capture-and-ask') ? 'capture-and-ask' : null;
 const gotSingleInstanceLock = agentUserData ? true : app.requestSingleInstanceLock();
 _startupLogLock = gotSingleInstanceLock ? 'held' : 'lost';
 logStartupPhase('single-instance-lock', {
@@ -11252,7 +11274,9 @@ async function initializeApp() {
   // When a duplicate launch is attempted (e.g. user invokes Spotlight again
   // while Natively is running), focus and recenter the existing window so the
   // launch is visibly handled instead of silently absorbed.
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv) => {
+    const action = argv.includes('--natively-action=capture-and-ask') ? 'capture-and-ask' : null;
+    if (dispatchDesktopAction(action)) return;
     try {
       const appState = AppState.getInstance();
       appState.centerAndShowWindow();
@@ -13174,8 +13198,18 @@ if (process.env.THINKING_MATRIX === '1') {
   app.commandLine.appendSwitch("disable-background-timer-throttling")
 }
 
+function dispatchDesktopAction(action: unknown): boolean {
+  if (action !== 'capture-and-ask') return false;
+  void initialization.then(() => AppState.getInstance().captureScreenAndProcess()).catch(error => {
+    console.error('[Main] Capture Screen & Ask AI command failed:', error);
+  });
+  return true;
+}
+
 // Start the application
-initializeApp().catch((err) => {
+const initialization = initializeApp();
+if (initialDesktopAction) dispatchDesktopAction(initialDesktopAction);
+initialization.catch((err) => {
   // Close DB BEFORE writing the process report so the next launch never
   // sees a stale WAL from this half-open app. The helper is idempotent
   // and safe even if DatabaseManager.getInstance() throws (early-boot
